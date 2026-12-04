@@ -222,8 +222,19 @@ def main():
             except Exception as exc:
                 log.warning("LinkedIn public-index search failed region=%s type=%s error_type=%s",region,signal_type,type(exc).__name__)
             time.sleep(0.15)
+        # Buyer-role direct requests run on public RSS indexes even without a paid search key.
+        for query,signal_type,linkedin_only in BUYER_DISCOVERY_QUERIES:
+            try:
+                if linkedin_only:
+                    for row in fetch_linkedin(region,gl,ceid,query,signal_type): found[row[1]]=row
+                else:
+                    for row in fetch(region,gl,ceid,query): found[row[1]]=row + (signal_type,)
+            except Exception as exc:
+                log.warning("Buyer-intent search failed region=%s type=%s error_type=%s",region,signal_type,type(exc).__name__)
+            time.sleep(0.15)
+
         if os.getenv("TAVILY_API_KEY"):
-            for query,signal_type,linkedin_only in (tavily_queries(region) + BUYER_DISCOVERY_QUERIES):
+            for query,signal_type,linkedin_only in tavily_queries(region):
                 try:
                     for row in fetch_tavily(query,region,signal_type,linkedin_only): found[row[1]]=row
                 except Exception as exc:
@@ -274,11 +285,14 @@ def main():
                          "budget, and accountable decision owner. Verify original post, buyer and timeline "
                          "before assigning P1/P2 or sending an offer. "
                          f"Source detail: {desc}")[:2000]
+                buyer_role = ("Market Access leadership — verify current owner" if "market_access" in signal_type
+                               else "C-suite / functional buyer — verify current owner" if "executive" in signal_type
+                               else None)
                 cur.execute("""INSERT INTO leads
                     (company_name,country,commercial_trigger,evidence_summary,evidence_url,
-                     evidence_date,source_name,fit_score)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,NULL)""",
-                    (company,country,title[:1000],summary,url,dt,source or "Public web search"))
+                     evidence_date,source_name,buyer_role,fit_score)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,NULL)""",
+                    (company,country,title[:1000],summary,url,dt,source or "Public web search",buyer_role))
                 inserted += 1
             exported.append(record)
         if conn: conn.commit()
