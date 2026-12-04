@@ -10,6 +10,7 @@ from typing import Optional
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 logging.basicConfig(level=logging.INFO)
@@ -155,6 +156,57 @@ def agents():
         "note": "The 30-agent workflows are not active yet."
     }
 
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard():
+    """Private browser dashboard; lead data is fetched only after API-key entry."""
+    return """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apex Metrics Lead Radar</title>
+<style>
+body{font:15px Arial,sans-serif;background:#f5f7fa;color:#172033;margin:0;padding:24px}
+main{max-width:1180px;margin:auto}h1{margin-bottom:4px}.muted{color:#64748b}
+.panel{background:white;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin:16px 0}
+input,button{padding:11px;border:1px solid #cbd5e1;border-radius:7px}
+button{background:#123b56;color:white;cursor:pointer}
+table{width:100%;border-collapse:collapse;background:white}
+th,td{text-align:left;padding:11px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+th{background:#edf2f7}a{color:#087c68}.stats{display:flex;gap:12px;flex-wrap:wrap}
+.stat{background:white;border:1px solid #e2e8f0;border-radius:10px;padding:14px;min-width:130px}
+.stat b{display:block;font-size:24px}
+</style></head><body><main>
+<h1>APEX METRICS</h1><div class="muted">Executive and Direct-Buyer Lead Radar</div>
+<section class="panel"><strong>Private dashboard access</strong>
+<p class="muted">Enter the existing Radar API key. It remains in this browser page and is not stored by the server.</p>
+<input id="key" type="password" placeholder="Radar API key" autocomplete="off">
+<button onclick="loadLeads()">Load leads</button> <span id="status" class="muted"></span></section>
+<section class="stats">
+<div class="stat"><b id="total">—</b><small>Records returned</small></div>
+<div class="stat"><b id="direct">—</b><small>Possible direct signals</small></div>
+<div class="stat"><b id="buyers">—</b><small>Buyer details recorded</small></div>
+</section>
+<section class="panel"><h2>Lead register</h2><div style="overflow:auto">
+<table><thead><tr><th>Company / Country</th><th>Signal / evidence</th><th>Buyer</th><th>Evidence date</th><th>Source</th></tr></thead>
+<tbody id="rows"><tr><td colspan="5">Enter your API key to load records.</td></tr></tbody></table>
+</div></section>
+<script>
+function esc(v){return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+async function loadLeads(){
+ const key=document.getElementById("key").value;
+ const status=document.getElementById("status");status.textContent="Loading...";
+ try{
+  const response=await fetch("/leads?limit=200",{headers:{"X-API-Key":key}});
+  if(!response.ok)throw new Error("Access failed ("+response.status+"). Check the API key and database.");
+  const data=await response.json();const leads=data.leads||[];
+  document.getElementById("total").textContent=leads.length;
+  document.getElementById("direct").textContent=leads.filter(x=>/seeking|looking for|RFP|vendor request|provider/i.test(x.commercial_trigger||"")).length;
+  document.getElementById("buyers").textContent=leads.filter(x=>x.buyer_role||x.buyer_name).length;
+  document.getElementById("rows").innerHTML=leads.map(x=>"<tr><td><b>"+esc(x.company_name)+"</b><br>"+esc(x.country||"Country unverified")+"</td><td>"+esc(x.qualification_status||"Candidate")+"<br>"+esc(x.commercial_trigger||x.evidence_summary||"")+"</td><td>"+esc(x.buyer_name||"Name not verified")+"<br>"+esc(x.buyer_role||"Role not verified")+"</td><td>"+esc(x.evidence_date||"Undated")+"</td><td>"+(x.evidence_url?"<a target='_blank' rel='noopener' href='"+esc(x.evidence_url)+"'>Open evidence</a>":"No source URL")+"</td></tr>").join("")||"<tr><td colspan='5'>No records yet.</td></tr>";
+  status.textContent="Updated "+new Date().toLocaleString();
+ }catch(error){status.textContent=error.message;}
+}
+</script></main></body></html>"""
 
 @app.get("/leads")
 def list_leads(
