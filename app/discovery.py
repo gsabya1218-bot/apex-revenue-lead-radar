@@ -10,6 +10,7 @@ from html import unescape
 from contextlib import closing
 from email.utils import parsedate_to_datetime
 import psycopg2
+from app.buyer_personas import BUYER_DISCOVERY_QUERIES, buyer_role_map, classify_buyer_signal
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("apex-discovery")
@@ -222,7 +223,7 @@ def main():
                 log.warning("LinkedIn public-index search failed region=%s type=%s error_type=%s",region,signal_type,type(exc).__name__)
             time.sleep(0.15)
         if os.getenv("TAVILY_API_KEY"):
-            for query,signal_type,linkedin_only in tavily_queries(region):
+            for query,signal_type,linkedin_only in (tavily_queries(region) + BUYER_DISCOVERY_QUERIES):
                 try:
                     for row in fetch_tavily(query,region,signal_type,linkedin_only): found[row[1]]=row
                 except Exception as exc:
@@ -257,6 +258,9 @@ def main():
                 "fact":title,"decision_deadline":decision_deadline,
                 "unknown_gap":"External-data coverage, country/category/customer granularity, budget and accountable decision owner are not verified.",
                 "source_url":url,"source_date":dt.isoformat(),
+                "buyer_signal_label":classify_buyer_signal(signal_type),
+                "buyer_targets":buyer_role_map(body),
+                "buyer_contact_policy":"No guessed names or email addresses; verify current role and use a published business/procurement contact route.",
                 "qualification":"Candidate only — not a confirmed buyer"}
             if cur:
                 cur.execute("SELECT 1 FROM leads WHERE evidence_url=%s LIMIT 1",(url,))
